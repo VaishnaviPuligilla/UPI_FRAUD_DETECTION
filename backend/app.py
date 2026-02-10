@@ -23,8 +23,7 @@ app.config['SQLALCHEMY_DATABASE_URI'] = os.getenv('DATABASE_URL', 'sqlite:///upi
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 
 # Allow requests from your Vercel frontend
-FRONTEND_URL = os.getenv('FRONTEND_URL', '*')
-CORS(app, origins=[FRONTEND_URL], supports_credentials=True)
+CORS(app, resources={r"/api/*": {"origins": "*"}})
 
 db = SQLAlchemy(app)
 
