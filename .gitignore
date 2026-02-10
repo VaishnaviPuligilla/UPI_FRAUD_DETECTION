@@ -3,4 +3,7 @@ instance/
 __pycache__/
 *.pyc
 upi_fraud.csv
+<<<<<<< HEAD
 
+=======
+>>>>>>> c9b1623e46921fb5c21bf094efe51800dc77332d
