@@ -3,4 +3,3 @@ instance/
 __pycache__/
 *.pyc
 upi_fraud.csv
-saved_models/
