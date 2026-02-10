@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>UPI Fraud Detection System</title>
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+
+<div class="nav">
+  <div class="nav-inner">
+    <div class="nav-brand"><span>[</span> UPI Fraud Detection System <span>]</span></div>
+    <a href="/" class="nav-link">Home</a>
+  </div>
+</div>
+
+<div class="container">
+  <div style="max-width:520px;margin:60px auto">
+    <div class="card">
+      <div class="card-header">Automated Transaction Simulator</div>
+      <div class="card-body">
+
+        <p style="font-size:14px;color:#555;margin-bottom:18px">
+          Enter your email to begin. The system will simulate 5 UPI transactions
+          with a 1-minute interval between each. The trained model analyzes every
+          transaction and flags fraud in real time. You will receive an email
+          alert if any transaction is classified as fraudulent.
+        </p>
+
+        <div class="info-box">
+          <strong>How it works</strong>
+          <ul>
+            <li>5 transactions are simulated per click</li>
+            <li>Each transaction is spaced 1 minute apart</li>
+            <li>An XGBoost model evaluates each one</li>
+            <li>Fraud alerts are sent to your email in a single message</li>
+            <li>All past simulations are stored and viewable</li>
+          </ul>
+        </div>
+
+        <div id="errorMsg" class="alert alert-danger" style="display:none"></div>
+
+        <form id="simForm">
+          <div class="form-group">
+            <label class="form-label">Email Address</label>
+            <input type="email" id="emailInput" class="form-input"
+                   placeholder="you@example.com" required>
+          </div>
+          <button type="submit" class="btn btn-primary btn-block" id="simBtn">
+            Simulate Transactions
+          </button>
+        </form>
+
+        <p class="text-muted text-center mt-16">
+          Data is processed securely. Fraud alerts are sent from an automated system.
+        </p>
+
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="/js/config.js"></script>
+<script>
+document.getElementById('simForm').addEventListener('submit', function(e) {
+  e.preventDefault();
+  var btn = document.getElementById('simBtn');
+  var email = document.getElementById('emailInput').value.trim();
+  var errorMsg = document.getElementById('errorMsg');
+  errorMsg.style.display = 'none';
+
+  if (!email) return;
+  btn.textContent = 'Starting...';
+  btn.disabled = true;
+
+  fetch(API_URL + '/api/simulate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: email })
+  })
+  .then(function(r) { return r.json(); })
+  .then(function(data) {
+    if (data.error) {
+      errorMsg.textContent = data.error;
+      errorMsg.style.display = 'block';
+      btn.textContent = 'Simulate Transactions';
+      btn.disabled = false;
+      return;
+    }
+    window.location.href = '/results.html?email=' + encodeURIComponent(email)
+      + '&sim_id=' + data.sim_id;
+  })
+  .catch(function(err) {
+    errorMsg.textContent = 'Could not connect to the server. Please try again.';
+    errorMsg.style.display = 'block';
+    btn.textContent = 'Simulate Transactions';
+    btn.disabled = false;
+  });
+});
+</script>
+</body>
+</html>

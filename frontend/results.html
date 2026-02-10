@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Simulation Results - UPI Fraud Detection</title>
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+
+<div class="nav">
+  <div class="nav-inner">
+    <div class="nav-brand"><span>[</span> UPI Fraud Detection System <span>]</span></div>
+    <a href="/" class="nav-link">Home</a>
+  </div>
+</div>
+
+<div class="container">
+
+  <!-- HEADER -->
+  <div class="flex-between mb-8">
+    <div>
+      <h2 style="font-size:18px;font-weight:700">Simulation Results</h2>
+      <p class="text-muted mt-8" id="emailDisplay"></p>
+    </div>
+    <div>
+      <a href="/" class="btn btn-primary btn-sm">New Simulation</a>
+      <a href="#" class="btn btn-sm" style="background:#e9ecef;color:#333;margin-left:6px" id="historyBtn">Full History</a>
+    </div>
+  </div>
+
+  <!-- STATS -->
+  <div class="stats">
+    <div class="stat-box">
+      <div class="stat-value" id="statTotal">0</div>
+      <div class="stat-label">Processed</div>
+      <div class="progress"><div class="progress-bar safe" id="progBar" style="width:0%"></div></div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-value fraud" id="statFraud">0</div>
+      <div class="stat-label">Fraud Detected</div>
+    </div>
+    <div class="stat-box">
+      <div id="statusBadge"><span class="badge badge-running pulse">RUNNING</span></div>
+      <div class="stat-label mt-8">Status</div>
+    </div>
+  </div>
+
+  <!-- MODEL METRICS -->
+  <div class="card" style="margin-bottom:16px" id="metricsBar">
+    <div class="card-body" style="padding:12px 20px">
+      <div style="display:flex;gap:24px;font-size:13px;color:#555" id="metricsContent">
+        Loading model metrics...
+      </div>
+    </div>
+  </div>
+
+  <!-- ALERT -->
+  <div class="alert alert-warn" id="statusAlert">
+    Simulation in progress. Transactions appear below as they are processed (1-minute intervals).
+  </div>
+
+  <!-- CURRENT SIMULATION TABLE -->
+  <div class="card">
+    <div class="card-header flex-between">
+      <span>Current Simulation</span>
+      <span class="mono" style="font-size:11px;opacity:.6" id="simIdDisplay"></span>
+    </div>
+    <div class="card-body">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Transaction ID</th>
+              <th>Type</th>
+              <th>Amount</th>
+              <th>Status</th>
+              <th>Fraud Risk</th>
+              <th>Time</th>
+            </tr>
+          </thead>
+          <tbody id="txnBody">
+          </tbody>
+        </table>
+      </div>
+      <p class="text-muted text-center" style="padding:20px" id="waitingMsg">Waiting for first transaction...</p>
+    </div>
+  </div>
+
+  <!-- PAST SIMULATIONS -->
+  <div id="pastSection" style="display:none">
+    <div class="section-title">Past Simulations</div>
+    <div id="pastContainer"></div>
+  </div>
+
+</div>
+
+<script src="/js/config.js"></script>
+<script src="/js/app.js"></script>
+<script>
+(function() {
+  var params = new URLSearchParams(window.location.search);
+  var email = params.get('email') || '';
+  var simId = params.get('sim_id') || '';
+
+  if (!email || !simId) {
+    window.location.href = '/';
+    return;
+  }
+
+  document.getElementById('emailDisplay').textContent = email;
+  document.getElementById('simIdDisplay').textContent = simId.substring(0, 8);
+  document.getElementById('historyBtn').href = '/history.html?email=' + encodeURIComponent(email);
+
+  // Load model metrics
+  fetch(API_URL + '/api/metrics')
+    .then(function(r) { return r.json(); })
+    .then(function(m) {
+      document.getElementById('metricsContent').innerHTML =
+        '<span><strong>Model Accuracy:</strong> ' + (m.accuracy * 100).toFixed(2) + '%</span>' +
+        '<span><strong>Precision:</strong> ' + (m.precision * 100).toFixed(2) + '%</span>' +
+        '<span><strong>Recall:</strong> ' + (m.recall * 100).toFixed(2) + '%</span>' +
+        '<span><strong>F1 Score:</strong> ' + (m.f1 * 100).toFixed(2) + '%</span>';
+    })
+    .catch(function() {});
+
+  // Poll simulation status
+  var interval = setInterval(function() {
+    fetch(API_URL + '/api/simulation/' + simId)
+      .then(function(r) { return r.json(); })
+      .then(function(d) {
+        document.getElementById('statTotal').textContent = d.total;
+        document.getElementById('statFraud').textContent = d.fraud_count;
+        document.getElementById('progBar').style.width = (d.total / 5 * 100) + '%';
+
+        if (d.transactions.length > 0) {
+          document.getElementById('waitingMsg').style.display = 'none';
+        }
+
+        var tbody = document.getElementById('txnBody');
+        tbody.innerHTML = buildTransactionRows(d.transactions);
+
+        if (d.status === 'completed') {
+          clearInterval(interval);
+          document.getElementById('statusBadge').innerHTML = '<span class="badge badge-done">COMPLETED</span>';
+          var alert = document.getElementById('statusAlert');
+          if (d.fraud_count > 0) {
+            alert.className = 'alert alert-danger';
+            alert.textContent = d.fraud_count + ' fraudulent transaction(s) detected. A fraud alert has been sent to ' + email + '.';
+          } else {
+            alert.className = 'alert alert-success';
+            alert.textContent = 'All transactions cleared. No fraud detected in this simulation.';
+          }
+          loadPastSimulations(email, simId);
+        }
+      })
+      .catch(function() {});
+  }, 10000);
+
+  // Also do an immediate fetch
+  setTimeout(function() {
+    fetch(API_URL + '/api/simulation/' + simId)
+      .then(function(r) { return r.json(); })
+      .then(function(d) {
+        document.getElementById('statTotal').textContent = d.total;
+        document.getElementById('statFraud').textContent = d.fraud_count;
+        document.getElementById('progBar').style.width = (d.total / 5 * 100) + '%';
+        if (d.transactions.length > 0) {
+          document.getElementById('waitingMsg').style.display = 'none';
+          document.getElementById('txnBody').innerHTML = buildTransactionRows(d.transactions);
+        }
+      })
+      .catch(function() {});
+  }, 1000);
+
+  function loadPastSimulations(email, currentSimId) {
+    fetch(API_URL + '/api/history/' + encodeURIComponent(email))
+      .then(function(r) { return r.json(); })
+      .then(function(sims) {
+        var past = sims.filter(function(s) { return s.id !== currentSimId; });
+        if (past.length === 0) return;
+        document.getElementById('pastSection').style.display = 'block';
+        var container = document.getElementById('pastContainer');
+        container.innerHTML = '';
+        past.forEach(function(sim) {
+          container.innerHTML += buildSimulationCard(sim);
+        });
+      })
+      .catch(function() {});
+  }
+})();
+</script>
+</body>
+</html>

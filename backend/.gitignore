@@ -1,0 +1,6 @@
+# Backend .gitignore
+__pycache__/
+*.pyc
+instance/
+.env
+*.db

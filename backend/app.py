@@ -1,5 +1,6 @@
-from flask import Flask, render_template, request, jsonify, redirect, url_for
+from flask import Flask, request, jsonify
 from flask_sqlalchemy import SQLAlchemy
+from flask_cors import CORS
 import joblib
 import numpy as np
 import pandas as pd
@@ -17,9 +18,13 @@ from dotenv import load_dotenv
 load_dotenv()
 
 app = Flask(__name__)
-app.config['SECRET_KEY'] = 'upi-fraud-detection-key'
-app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///upi_fraud.db'
+app.config['SECRET_KEY'] = os.getenv('SECRET_KEY', 'upi-fraud-detection-key')
+app.config['SQLALCHEMY_DATABASE_URI'] = os.getenv('DATABASE_URL', 'sqlite:///upi_fraud.db')
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+
+# Allow requests from your Vercel frontend
+FRONTEND_URL = os.getenv('FRONTEND_URL', '*')
+CORS(app, origins=[FRONTEND_URL], supports_credentials=True)
 
 db = SQLAlchemy(app)
 
@@ -30,7 +35,7 @@ SENDER_EMAIL = os.getenv('SENDER_EMAIL')
 SENDER_PASSWORD = os.getenv('SENDER_PASSWORD')
 
 # ---------- Load trained models ----------
-MODELS_DIR = 'saved_models'
+MODELS_DIR = os.path.join(os.path.dirname(__file__), 'saved_models')
 model = joblib.load(os.path.join(MODELS_DIR, 'xgb_model.pkl'))
 scaler = joblib.load(os.path.join(MODELS_DIR, 'scaler.pkl'))
 label_encoder = joblib.load(os.path.join(MODELS_DIR, 'label_encoder.pkl'))
@@ -40,7 +45,6 @@ model_metrics = joblib.load(os.path.join(MODELS_DIR, 'metrics.pkl'))
 # Type mapping: {'CASH_IN': 0, 'CASH_OUT': 1, 'DEBIT': 2, 'PAYMENT': 3, 'TRANSFER': 4}
 TYPE_RISK = {0: 0.1, 1: 0.8, 2: 1.0, 3: 0.3, 4: 0.2}
 
-# Track active simulations
 active_simulations = {}
 
 
@@ -78,7 +82,6 @@ class Transaction(db.Model):
 # ==================== Transaction Generation ====================
 
 def _make_legitimate():
-    """Generate a transaction the model will classify as legitimate."""
     ttype = random.choice(['PAYMENT', 'CASH_IN', 'DEBIT'])
     amount = round(random.uniform(50, 5000), 2)
     old_org = round(random.uniform(10000, 80000), 2)
@@ -86,49 +89,35 @@ def _make_legitimate():
     old_dest = round(random.uniform(5000, 100000), 2)
     new_dest = round(old_dest + amount, 2)
     return {
-        'type': ttype,
-        'amount': amount,
-        'oldbalanceOrg': old_org,
-        'newbalanceOrig': new_org,
-        'oldbalanceDest': old_dest,
-        'newbalanceDest': new_dest,
+        'type': ttype, 'amount': amount,
+        'oldbalanceOrg': old_org, 'newbalanceOrig': new_org,
+        'oldbalanceDest': old_dest, 'newbalanceDest': new_dest,
     }
 
 
 def _make_fraudulent():
-    """Generate a transaction matching real fraud patterns from training data.
-    Key patterns: amount == oldbalanceOrg (drains full balance),
-    newbalanceOrig = 0 (account emptied), newbalanceDest = 0 (money vanishes)."""
     ttype = random.choice(['TRANSFER', 'CASH_OUT'])
     amount = round(random.choice([
-        random.uniform(100, 5000),
-        random.uniform(5000, 50000),
-        random.uniform(50000, 500000),
-        random.uniform(500000, 5000000),
+        random.uniform(100, 5000), random.uniform(5000, 50000),
+        random.uniform(50000, 500000), random.uniform(500000, 5000000),
     ]), 2)
-    old_org = amount  # exact match: entire balance drained
-    new_org = 0.0     # account emptied
+    old_org = amount
+    new_org = 0.0
     if ttype == 'TRANSFER':
         old_dest = 0.0
-        new_dest = 0.0  # money vanishes
-    else:  # CASH_OUT
+        new_dest = 0.0
+    else:
         old_dest = round(random.uniform(0, 50000), 2)
-        new_dest = 0.0  # destination doesn't reflect the gain
+        new_dest = 0.0
     return {
-        'type': ttype,
-        'amount': amount,
-        'oldbalanceOrg': old_org,
-        'newbalanceOrig': new_org,
-        'oldbalanceDest': old_dest,
-        'newbalanceDest': new_dest,
+        'type': ttype, 'amount': amount,
+        'oldbalanceOrg': old_org, 'newbalanceOrig': new_org,
+        'oldbalanceDest': old_dest, 'newbalanceDest': new_dest,
     }
 
 
 def generate_five_transactions():
-    """Return list of 5 transaction dicts with at least 1 model-confirmed fraud."""
     fraud_target = random.choice([1, 1, 2])
-
-    # Build verified fraud transactions
     verified_fraud = []
     for _ in range(50):
         d = _make_fraudulent()
@@ -137,8 +126,6 @@ def generate_five_transactions():
             verified_fraud.append(d)
             if len(verified_fraud) >= fraud_target:
                 break
-
-    # Build verified legit transactions
     legit_needed = 5 - len(verified_fraud)
     verified_legit = []
     for _ in range(50):
@@ -148,9 +135,7 @@ def generate_five_transactions():
             verified_legit.append(d)
             if len(verified_legit) >= legit_needed:
                 break
-
     batch = verified_fraud + verified_legit
-    # Pad if needed
     while len(batch) < 5:
         batch.append(_make_legitimate())
     batch = batch[:5]
@@ -161,7 +146,6 @@ def generate_five_transactions():
 # ==================== Prediction ====================
 
 def preprocess_and_predict(data):
-    """Return (is_fraud: bool, probability: float)."""
     df = pd.DataFrame([data])
     df['type'] = label_encoder.transform(df['type'])
     df['balance_change_org'] = df['oldbalanceOrg'] - df['newbalanceOrig']
@@ -186,14 +170,12 @@ def preprocess_and_predict(data):
 # ==================== Email ====================
 
 def send_fraud_email(user_email, fraud_list):
-    """Send one email listing all flagged transactions."""
     if not fraud_list:
         return
     msg = MIMEMultipart()
     msg['From'] = SENDER_EMAIL
     msg['To'] = user_email
     msg['Subject'] = 'UPI Fraud Alert - Suspicious Transactions Detected'
-
     rows = ''
     for t in fraud_list:
         rows += (
@@ -204,10 +186,8 @@ def send_fraud_email(user_email, fraud_list):
             f"  Time           : {t['time']}\n"
             f"  {'_' * 40}\n\n"
         )
-
     body = (
-        f"Fraud Detection Alert\n"
-        f"{'=' * 50}\n\n"
+        f"Fraud Detection Alert\n{'=' * 50}\n\n"
         f"The automated UPI fraud detection system flagged\n"
         f"{len(fraud_list)} transaction(s) as potentially fraudulent.\n\n"
         f"{rows}"
@@ -216,7 +196,6 @@ def send_fraud_email(user_email, fraud_list):
         f"-- UPI Fraud Detection System\n"
     )
     msg.attach(MIMEText(body, 'plain'))
-
     try:
         server = smtplib.SMTP(SMTP_SERVER, SMTP_PORT)
         server.starttls()
@@ -234,68 +213,66 @@ def run_simulation(user_email, sim_id):
     with app.app_context():
         txn_data_list = generate_five_transactions()
         fraud_list = []
-
         for idx, txn_data in enumerate(txn_data_list):
             is_fraud, prob = preprocess_and_predict(txn_data)
-
             txn = Transaction(
-                id=str(uuid.uuid4()),
-                simulation_id=sim_id,
-                user_email=user_email,
-                transaction_type=txn_data['type'],
+                id=str(uuid.uuid4()), simulation_id=sim_id,
+                user_email=user_email, transaction_type=txn_data['type'],
                 amount=txn_data['amount'],
                 oldbalance_org=txn_data['oldbalanceOrg'],
                 newbalance_org=txn_data['newbalanceOrig'],
                 oldbalance_dest=txn_data['oldbalanceDest'],
                 newbalance_dest=txn_data['newbalanceDest'],
-                is_fraud=is_fraud,
-                fraud_probability=prob,
+                is_fraud=is_fraud, fraud_probability=prob,
             )
             db.session.add(txn)
-
             sim = db.session.get(Simulation, sim_id)
             sim.total = idx + 1
             if is_fraud:
                 sim.fraud_count += 1
                 fraud_list.append({
-                    'id': txn.id,
-                    'type': txn.transaction_type,
-                    'amount': txn.amount,
-                    'probability': prob,
+                    'id': txn.id, 'type': txn.transaction_type,
+                    'amount': txn.amount, 'probability': prob,
                     'time': txn.created_at.strftime('%Y-%m-%d %H:%M:%S'),
                 })
             db.session.commit()
-
             print(f"[SIM {sim_id[:8]}] Txn {idx+1}/5  "
                   f"type={txn_data['type']}  amount={txn_data['amount']:.2f}  "
                   f"fraud={is_fraud}  prob={prob:.3f}")
-
             if idx < 4:
                 time.sleep(60)
-
         sim = db.session.get(Simulation, sim_id)
         sim.status = 'completed'
         db.session.commit()
-
         if fraud_list:
             send_fraud_email(user_email, fraud_list)
-
         active_simulations.pop(sim_id, None)
         print(f"[SIM {sim_id[:8]}] Completed. Fraud: {len(fraud_list)}/5")
 
 
-# ==================== Routes ====================
+# ==================== API Routes ====================
 
-@app.route('/')
-def index():
-    return render_template('index.html')
+@app.route('/api/health')
+def health():
+    return jsonify({'status': 'ok'})
 
 
-@app.route('/simulate', methods=['POST'])
+@app.route('/api/metrics')
+def api_metrics():
+    return jsonify({
+        'accuracy': model_metrics['accuracy'],
+        'precision': model_metrics['precision'],
+        'recall': model_metrics['recall'],
+        'f1': model_metrics['f1'],
+    })
+
+
+@app.route('/api/simulate', methods=['POST'])
 def simulate():
-    email = request.form.get('email', '').strip()
-    if not email:
-        return redirect(url_for('index'))
+    data = request.get_json()
+    if not data or not data.get('email'):
+        return jsonify({'error': 'Email is required'}), 400
+    email = data['email'].strip()
 
     user = User.query.filter_by(email=email).first()
     if not user:
@@ -312,39 +289,7 @@ def simulate():
     t.start()
     active_simulations[sim_id] = True
 
-    return redirect(url_for('results', email=email, sim_id=sim_id))
-
-
-@app.route('/results')
-def results():
-    email = request.args.get('email', '')
-    sim_id = request.args.get('sim_id', '')
-    if not email:
-        return redirect(url_for('index'))
-
-    current_sim = db.session.get(Simulation, sim_id) if sim_id else None
-    current_txns = []
-    if current_sim:
-        current_txns = Transaction.query.filter_by(simulation_id=sim_id)\
-            .order_by(Transaction.created_at.asc()).all()
-
-    past_sims = Simulation.query.filter_by(user_email=email)\
-        .filter(Simulation.id != sim_id)\
-        .order_by(Simulation.created_at.desc()).limit(20).all()
-
-    past_data = []
-    for s in past_sims:
-        txns = Transaction.query.filter_by(simulation_id=s.id)\
-            .order_by(Transaction.created_at.asc()).all()
-        past_data.append({'simulation': s, 'transactions': txns})
-
-    return render_template('results.html',
-                           email=email,
-                           sim_id=sim_id,
-                           current_sim=current_sim,
-                           current_txns=current_txns,
-                           past_data=past_data,
-                           metrics=model_metrics)
+    return jsonify({'sim_id': sim_id, 'email': email})
 
 
 @app.route('/api/simulation/<sim_id>')
@@ -352,10 +297,8 @@ def api_simulation(sim_id):
     sim = db.session.get(Simulation, sim_id)
     if not sim:
         return jsonify({'error': 'not found'}), 404
-
     txns = Transaction.query.filter_by(simulation_id=sim_id)\
         .order_by(Transaction.created_at.asc()).all()
-
     return jsonify({
         'status': sim.status,
         'total': sim.total,
@@ -375,19 +318,39 @@ def api_simulation(sim_id):
     })
 
 
-@app.route('/history/<email>')
-def history(email):
+@app.route('/api/history/<email>')
+def api_history(email):
     sims = Simulation.query.filter_by(user_email=email)\
         .order_by(Simulation.created_at.desc()).all()
     data = []
     for s in sims:
         txns = Transaction.query.filter_by(simulation_id=s.id)\
             .order_by(Transaction.created_at.asc()).all()
-        data.append({'simulation': s, 'transactions': txns})
-    return render_template('history.html', email=email, data=data)
+        data.append({
+            'id': s.id,
+            'status': s.status,
+            'total': s.total,
+            'fraud_count': s.fraud_count,
+            'created_at': s.created_at.strftime('%Y-%m-%d %H:%M:%S'),
+            'transactions': [{
+                'id': t.id,
+                'type': t.transaction_type,
+                'amount': t.amount,
+                'oldbalance_org': t.oldbalance_org,
+                'newbalance_org': t.newbalance_org,
+                'oldbalance_dest': t.oldbalance_dest,
+                'newbalance_dest': t.newbalance_dest,
+                'is_fraud': t.is_fraud,
+                'fraud_probability': t.fraud_probability,
+                'timestamp': t.created_at.strftime('%Y-%m-%d %H:%M:%S'),
+            } for t in txns],
+        })
+    return jsonify(data)
 
+
+# Create tables on import (works with gunicorn on Render)
+with app.app_context():
+    db.create_all()
 
 if __name__ == '__main__':
-    with app.app_context():
-        db.create_all()
     app.run(debug=True, host='0.0.0.0', port=5000)

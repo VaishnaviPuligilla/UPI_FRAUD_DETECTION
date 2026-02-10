@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Transaction History - UPI Fraud Detection</title>
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+
+<div class="nav">
+  <div class="nav-inner">
+    <div class="nav-brand"><span>[</span> UPI Fraud Detection System <span>]</span></div>
+    <a href="/" class="nav-link">Home</a>
+  </div>
+</div>
+
+<div class="container">
+
+  <div class="flex-between mb-8">
+    <div>
+      <h2 style="font-size:18px;font-weight:700">Transaction History</h2>
+      <p class="text-muted mt-8" id="emailDisplay"></p>
+    </div>
+    <a href="/" class="btn btn-primary btn-sm">New Simulation</a>
+  </div>
+
+  <div id="loading" class="card">
+    <div class="card-body text-center" style="padding:40px">
+      <p style="color:#888">Loading history...</p>
+    </div>
+  </div>
+
+  <div id="emptyMsg" class="card" style="display:none">
+    <div class="card-body text-center" style="padding:40px">
+      <p style="color:#888">No simulations found for this email.</p>
+      <a href="/" class="btn btn-primary btn-sm mt-16">Run First Simulation</a>
+    </div>
+  </div>
+
+  <div id="historyContainer"></div>
+
+</div>
+
+<script src="/js/config.js"></script>
+<script src="/js/app.js"></script>
+<script>
+(function() {
+  var params = new URLSearchParams(window.location.search);
+  var email = params.get('email') || '';
+
+  if (!email) {
+    window.location.href = '/';
+    return;
+  }
+
+  document.getElementById('emailDisplay').textContent = email;
+
+  fetch(API_URL + '/api/history/' + encodeURIComponent(email))
+    .then(function(r) { return r.json(); })
+    .then(function(sims) {
+      document.getElementById('loading').style.display = 'none';
+
+      if (!sims || sims.length === 0) {
+        document.getElementById('emptyMsg').style.display = 'block';
+        return;
+      }
+
+      var container = document.getElementById('historyContainer');
+      sims.forEach(function(sim) {
+        container.innerHTML += buildHistoryCard(sim);
+      });
+    })
+    .catch(function() {
+      document.getElementById('loading').innerHTML =
+        '<div class="card-body text-center" style="padding:40px"><p style="color:#c0392b">Failed to load history. Is the backend running?</p></div>';
+    });
+})();
+</script>
+</body>
+</html>
