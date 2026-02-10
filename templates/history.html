@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}Transaction History{% endblock %}
+
+{% block content %}
+
+<div class="flex-between mb-8">
+  <div>
+    <h2 style="font-size:18px;font-weight:700">Transaction History</h2>
+    <p class="text-muted mt-8">{{ email }}</p>
+  </div>
+  <a href="/" class="btn btn-primary btn-sm">New Simulation</a>
+</div>
+
+{% if not data %}
+<div class="card">
+  <div class="card-body text-center" style="padding:40px">
+    <p style="color:#888">No simulations found for this email.</p>
+    <a href="/" class="btn btn-primary btn-sm mt-16">Run First Simulation</a>
+  </div>
+</div>
+{% endif %}
+
+{% for item in data %}
+<div class="card">
+  <div class="card-header flex-between">
+    <span>{{ item.simulation.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</span>
+    <div>
+      <span class="badge {{ 'badge-done' if item.simulation.status == 'completed' else 'badge-running' }}">
+        {{ item.simulation.status|upper }}
+      </span>
+      <span style="margin-left:8px;font-size:12px;opacity:.7">
+        {{ item.simulation.total }}/5 processed
+      </span>
+      {% if item.simulation.fraud_count > 0 %}
+        <span class="badge badge-fraud" style="margin-left:6px">{{ item.simulation.fraud_count }} fraud</span>
+      {% endif %}
+    </div>
+  </div>
+  <div class="card-body">
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Transaction ID</th>
+            <th>Type</th>
+            <th>Amount</th>
+            <th>Balance (Org)</th>
+            <th>Balance (Dest)</th>
+            <th>Status</th>
+            <th>Fraud Risk</th>
+            <th>Time</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for t in item.transactions %}
+          <tr style="background:{{ '#fef2f2' if t.is_fraud else 'transparent' }}">
+            <td>{{ loop.index }}</td>
+            <td class="mono">{{ t.id[:12] }}</td>
+            <td><span class="badge badge-type">{{ t.transaction_type }}</span></td>
+            <td style="font-weight:600">Rs. {{ "%.2f"|format(t.amount) }}</td>
+            <td class="text-muted">{{ "%.2f"|format(t.oldbalance_org) }} -> {{ "%.2f"|format(t.newbalance_org) }}</td>
+            <td class="text-muted">{{ "%.2f"|format(t.oldbalance_dest) }} -> {{ "%.2f"|format(t.newbalance_dest) }}</td>
+            <td>
+              {% if t.is_fraud %}
+                <span class="badge badge-fraud">FRAUD</span>
+              {% else %}
+                <span class="badge badge-safe">SAFE</span>
+              {% endif %}
+            </td>
+            <td>
+              <span class="risk-text" style="color:{{ '#c0392b' if t.is_fraud else '#27ae60' }}">
+                {{ "%.1f"|format(t.fraud_probability * 100) }}%
+              </span>
+            </td>
+            <td class="text-muted">{{ t.created_at.strftime('%H:%M:%S') }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endfor %}
+
+{% endblock %}
