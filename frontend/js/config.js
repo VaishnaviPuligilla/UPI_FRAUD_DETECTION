@@ -5,4 +5,4 @@
 // var API_URL = 'https://your-backend.onrender.com';
 
 // For local development:
-var API_URL = 'http://localhost:5000';
+var API_URL = 'https://upi-fraud-detection-fhso.onrender.com';
